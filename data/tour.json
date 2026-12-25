@@ -1,0 +1,12 @@
+{"v":1,"note":"Stops of the guided round. place: keys of places.json, the first one that exists is used. seconds: time at the stop. swing: degrees the view turns to each side.","stops":[
+{"text":"start","place":["start"],"seconds":20,"swing":14},
+{"text":"canopy","place":["canopy"],"seconds":20,"swing":16},
+{"text":"stair","place":["stair"],"seconds":20,"swing":12},
+{"text":"deck3","place":["deck3"],"seconds":20,"swing":18},
+{"text":"vmu02","place":["vmu02"],"seconds":20,"swing":14},
+{"text":"room","place":["room"],"seconds":20,"swing":16},
+{"text":"trellis","place":["trellis"],"seconds":20,"swing":12},
+{"text":"vmu03","place":["vmu03"],"seconds":20,"swing":16},
+{"text":"vmu04","place":["vmu04"],"seconds":20,"swing":12},
+{"text":"vmu04_2","place":["vmu04_2"],"seconds":20,"swing":16}
+]}

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>VMU 样板场地 · 线上参观 / Facade mock-ups, online visit</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+<style>#fail:not(.on){display:none}</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="view" tabindex="-1" aria-label="3D"></canvas>
+<div id="fade" aria-hidden="true"></div>
+<div id="ui"></div>
+<noscript>这个页面需要 JavaScript。 / This page needs JavaScript.</noscript>
+<p id="local" hidden>请用网址打开这个页面，不要直接双击文件。 / Please open this page through a web address, not by double-clicking the file.</p>
+<script>if(location.protocol==='file:'){document.getElementById('local').hidden=false;document.getElementById('view').hidden=true}</script>
+<div id="fail" role="alert">载入失败，请检查网络后重新载入。 / Loading failed. Please check the connection and reload.<button type="button" onclick="location.reload()">重新载入 / Reload</button></div>
+<script>// a program file or the first data files did not arrive: say so, there is no interface yet
+window.__fail=function(){if(location.protocol!=='file:'&&!document.getElementById('ui').firstChild)document.getElementById('fail').className='on'};
+new MutationObserver(function(){document.getElementById('fail').className=''}).observe(document.getElementById('ui'),{childList:true});addEventListener('error',window.__fail);setTimeout(window.__fail,20000);</script>
+<script type="module" src="app/main.js" onerror="__fail()"></script>
+</body>
+</html>
