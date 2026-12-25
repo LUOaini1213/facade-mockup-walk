@@ -86,7 +86,7 @@ async function boot(){
   if(fig.update(dt,b,{pitch:C.pitch})===true&&C.showFigure)busy=true;fig.setVisible(!over&&C.showFigure);return[b,busy]}
  // brighter picture in dark places, as an eye or a camera does it: [stops, lift of the darkest light]
  const zone=k=>(P.json&&P.json.zones||[]).filter(z=>k.test(z.key)).map(z=>z.box),RF=zone(/^canopy/),TW=zone(/^tower1/),under=(l,b)=>l.some(q=>b.x>q[0]&&b.x<q[3]&&b.z>q[2]&&b.z<q[5]);
- function eye(b){if(b.floor==='room')return W.state==='final'?[.8,.8]:[.35,.4];if(C.indoor)return W.state==='final'?[2.1,3]:[1.6,2];if(b.floor==='v4a'||b.floor==='v4b')return[.3,.45];if(b.floor==='yard'&&(W.state==='final'&&under(RF,b)||under(TW,b)))return[.5,.45];return[0,.2]}
+ function eye(b){if(b.floor==='room')return W.state==='final'?[.8,.8]:[.35,.4];if(C.indoor)return W.state==='final'?[1.35,2.2]:[1.25,1.4];if(b.floor==='v4a'||b.floor==='v4b')return[.3,.45];if(b.floor==='yard'&&(W.state==='final'&&under(RF,b)||under(TW,b)))return[.65,.5];return[0,.2]}
  let acc=0;function render(i=-1){if(sun){sun=false;S.drawSun(scene)}if(i<1)S.drawFigure(fig.group,W.body(),!over);S.render(scene,camera,i);frames++}
  let lb='';function loop(t){requestAnimationFrame(loop);const dt=last?Math.min(.2,(t-last)/1000):.016,ms=last?t-last:16;last=t;const inp=input.update(dt);tour.update(dt);const[b,busy]=sim(dt,move);
   const pb=`${b.x.toFixed(3)},${b.z.toFixed(3)},${b.floor},${b.link}`;if(pb!==lb){lb=pb;bus.emit('body',b)}

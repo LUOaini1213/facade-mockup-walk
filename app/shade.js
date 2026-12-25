@@ -4,13 +4,13 @@
 // Frame: metres, X along the crane rail, Y up. Light picture coding: (v/255)^2*8 ; u = atan2(z,x)/2pi+.5 ; row 0 = up.
 // Files that may be missing and are then replaced: vertex light (attribute aLit) -> sky and ground colour ; pack.sky -> sky0.webp ; pack.env -> sky0 ; pack.yard_lit -> even sky light.
 import * as THREE from 'three';
-const EV=.95,GLSL3=THREE.GLSL3;
+const EV=.54,GLSL3=THREE.GLSL3;
 
 const COMMON=`
 uniform vec3 sunDir,sunRad;uniform float ev,lift,figOn,pxAng;uniform mat4 mSh0,mSh1,mSh2;uniform vec4 shTexel;uniform vec2 shMove;
-uniform highp sampler2DShadow tSh0,tSh1,tSh2;uniform sampler2D tDet,tEnvB,tEnvM,tLut;uniform vec4 envPos;uniform float envK,envSat;uniform vec3 envMin,envMax;
+uniform highp sampler2DShadow tSh0,tSh1,tSh2;uniform sampler2D tDet,tEnvB,tEnvM,tLut;uniform vec4 envPos;uniform float envK,envSat,roomK;uniform vec3 envMin,envMax;
 #define pow5(x) ((x)*(x)*(x)*(x)*(x))
-vec3 tone(vec3 a){a=max(a,vec3(0.))*exp2(ev);const vec3 Y=vec3(.2126,.7152,.0722);const float W=1./20.25;
+vec3 tone(vec3 a){a=max(a,vec3(0.))*exp2(ev)*vec3(1.005,1.,.98);const vec3 Y=vec3(.2126,.7152,.0722);const float W=1./20.25;
  vec3 y=a*(1.+a*W)/(1.+a);float L=dot(a,Y),l=(1.+L*W)/(1.+L);y=.72*y+.28*min(a*l,vec3(1.2));y=y*y/(y+.02)*1.02;float g=dot(y,Y);y=clamp(g+(y-g)*.97,0.,1.);
  y=sqrt(y)*.998+.001;return vec3(textureLod(tLut,vec2(y.r,.5),0.).r,textureLod(tLut,vec2(y.g,.5),0.).r,textureLod(tLut,vec2(y.b,.5),0.).r);}
 // four samples on a cross that is turned by another angle at every pixel: the steps of the shadow picture become a soft edge instead of saw teeth ; w = wider where the sun only grazes the surface
@@ -21,14 +21,23 @@ float sunlight(vec3 p,vec3 n,float nl){float s=1.,k=1.-nl;vec3 q=(mSh0*vec4(p+n*
  if(figOn>.5){q=(mSh2*vec4(p+n*.012,1.)).xyz;if(in01(q))s=min(s,four(tSh2,q,shTexel.z,1.));}return s;}
 vec2 equi(vec3 d){return vec2(atan(d.z,d.x)*.15915494+.5,acos(clamp(d.y,-1.,1.))*.31830989);}
 vec3 boxed(vec3 p,vec3 d){if(envPos.w<.5)return d;vec3 a=(envMax-p)/d,b=(envMin-p)/d,m=max(a,b);float t=max(min(min(m.x,m.y),m.z),0.);return normalize(p+d*t-envPos.xyz);}
+const vec3 LU=vec3(.2126,.7152,.0722);
+// the stored sky is a clear deep blue ; on the site photos the air is hazy and bright, and that is what metal and glass mirror
+vec3 mir(vec3 c,float y);
+vec3 air(vec3 c,float y){float s=smoothstep(-.01,.10,y);s*=mix(smoothstep(.07,.24,dot(c,LU)),1.,smoothstep(.10,.22,y));return mix(c,mix(vec3(dot(c,LU)),c,.80)*1.32+vec3(.15,.275,.50)*(1.-.35*clamp(y,0.,1.)),s);}
+// what a surface mirrors: outside the hazy sky, in a room its own picture (53_env.py stores it lifted)
+vec3 mir(vec3 c,float y){return roomK>.01?c+.02:air(c,y);}
 vec3 envRough(vec3 d,float r){vec2 u=equi(d);float k=clamp(r<.45?(r-.25)*5.:r<.65?1.+(r-.45)*5.:2.+(r-.65)*4.,0.,3.),a=min(floor(k),2.);u.y=clamp(u.y,.004,.996);
- vec3 c=mix(textureLod(tEnvB,vec2(u.x,(a+u.y)*.25),0.).rgb,textureLod(tEnvB,vec2(u.x,(a+1.+u.y)*.25),0.).rgb,k-a);return c*c*8.;}
-vec3 envSharp(vec3 d,float w){vec3 c=textureLod(tEnvM,equi(d),clamp(log2(w*326.),0.,8.)).rgb;c=c*c*8.;return mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,envSat);}
+ vec3 c=mix(textureLod(tEnvB,vec2(u.x,(a+u.y)*.25),0.).rgb,textureLod(tEnvB,vec2(u.x,(a+1.+u.y)*.25),0.).rgb,k-a);return mir(c*c*8.,d.y);}
+vec3 envSharp(vec3 d,float w){vec3 c=textureLod(tEnvM,equi(d),clamp(log2(w*326.),0.,8.)).rgb;c=mir(c*c*8.,d.y);return mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,envSat);}
 vec3 haze(vec3 c,float d,vec3 v){return mix(vec3(.50,.60,.74),c,exp(-max(d-25.,0.)*.0011));}
 float dith(){return(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;}
 vec3 skyLight(vec3 n){return mix(vec3(.30,.265,.205),vec3(.36,.41,.50),n.y*.5+.5);}
 `;
 // geometry of the pack: position in steps + part, octahedral normal, material number
+// how the finishes look on the yard, set against the site photos of 18 Nov, 16 and 22 Dec 2026 ; the cards still show the ordered colour
+const LOOK={paint_dark_grey_inside:{rgb:[.070,.076,.076],rough:.27,tex:7,f0:.17},paint_dark_grey:{rgb:[.046,.054,.072],rough:.38,tex:7,f0:.04},paint_agate_grey:{rgb:[.305,.342,.366],rough:.32,tex:7,f0:.15},paint_mouse_grey:{rough:.42,tex:7,f0:.09},paint_white:{rgb:[.72,.72,.70],rough:.40,tex:7,f0:.06},
+ steel_galvanised:{rgb:[.40,.435,.465],rough:.42,metal:.62},steel_chequer:{rgb:[.38,.41,.435],rough:.44,metal:.62},precast:{rgb:[.46,.43,.39]},sheet_cream:{rgb:[.645,.625,.56],rough:.40,tex:6},cladding_ribbed:{rgb:[.20,.225,.25],metal:.15},roof_sheet:{rgb:[.17,.17,.155],metal:.2},hoarding_sheet:{rgb:[.23,.245,.245],metal:.3},building_white:{rgb:[.50,.485,.44]},crane_white:{rgb:[.62,.62,.58]},crane_blue:{rgb:[.30,.43,.50]},container_white:{rgb:[.48,.49,.47]},hall_concrete:{rgb:[.50,.49,.43]},white:{rgb:[.70,.70,.67]}};
 const PACK_V=`in vec4 aPos;in vec2 aNor;in vec4 aMat;in vec4 aLit;uniform highp sampler2D tMat;uniform float lightScale;uniform vec3 sunDir;
 out vec4 vP,vN,vA,vB,vL;
 void main(){vec4 w=modelMatrix*vec4(aPos.xyz,1.);vP=vec4(w.xyz,aPos.w);vec3 n=vec3(aNor,1.-abs(aNor.x)-abs(aNor.y));if(n.z<0.)n.xy=(1.-abs(n.yx))*vec2(n.x<0.?-1.:1.,n.y<0.?-1.:1.);n=normalize(n);
@@ -39,19 +48,22 @@ const HEAD_F=`in vec4 vP,vN,vA,vB,vL;layout(location=0) out highp vec4 o;`;
 const DETAIL=`uniform sampler2D tSlab;uniform float slabPx;
 void detail(float tex,vec3 p,float d,inout vec3 n,inout vec3 alb,inout float rough,float k0){
  vec3 a=abs(n);vec2 q=a.y>.72?p.xz:a.x>a.z?p.zy:p.xy;float px=d*pxAng/max(.25,sqrt(abs(dot(n,normalize(cameraPosition-p)))));
+ if(tex>4.5&&px>(tex>6.5?.045:.022))return; // far away none of it can be seen
  if(tex<1.5){vec3 f=textureLod(tSlab,q*.16,clamp(log2(px*.16*slabPx),0.,11.)).rgb*3.;float g=textureLod(tDet,q.yx*.061+.3,clamp(log2(px*.061*512.),0.,9.)).r;alb*=mix(vec3(1.),f,k0)*(.84+.32*g);}
  else if(tex<2.5){vec3 t=a.y>.72?vec3(1.,0.,0.):normalize(vec3(n.z,0.,-n.x));float s=fract(dot(p,t)*5.),e=clamp(px*5.,.004,1.),k=1.-smoothstep(.10,.32,e);
   float u=smoothstep(.28-e,.28+e,s)-smoothstep(.40-e,.40+e,s),v=smoothstep(.60-e,.60+e,s)-smoothstep(.72-e,.72+e,s);n=normalize(n+t*(v-u)*.85*k);alb*=1.-.14*k*(smoothstep(.40,.46,s)-smoothstep(.54,.60,s));}
  else if(tex<3.5){float f=textureLod(tDet,q.yx*vec2(.5,1.7),clamp(log2(px*1.7*512.),0.,9.)).g,g=textureLod(tDet,q*.21,clamp(log2(px*.21*512.),0.,9.)).r;alb*=(.55+.9*f)*(.7+.6*g);}
  else if(tex<4.5){float f=textureLod(tDet,q.yx*vec2(1.3,4.),clamp(log2(px*4.*512.),0.,9.)).g-.5;alb*=1.+.22*f;rough=clamp(rough+.18*f,.2,1.);}
- else{float f=textureLod(tDet,q*3.1,clamp(log2(px*3.1*512.),0.,9.)).b-.5;alb*=1.+.26*f;rough=clamp(rough+.4*f,.28,1.);}
+ else if(tex>6.5){float l=clamp(log2(px*.11*512.),5.,9.);vec2 w=vec2(textureLod(tDet,q*.11,l).r,textureLod(tDet,q.yx*.09+.37,l).r)-.5;vec3 t=a.y>.72?vec3(1.,0.,0.):normalize(vec3(n.z,0.,-n.x)),b=cross(n,t);n=normalize(n+(t*w.x+b*w.y)*(px<.02?.085:.085*.02/px));alb*=1.+.08*w.x;rough=clamp(rough+.06*w.y,.2,1.);}
+ else if(tex>5.5){float k=min(abs(n.x),abs(n.z))/max(max(abs(n.x),abs(n.z)),.01);alb*=1.-.17*smoothstep(.12,.6,k);float f=textureLod(tDet,q*vec2(.31,.06),clamp(log2(px*.31*512.),2.,9.)).r-.5;alb*=1.+.10*f;}
+ else{float f=textureLod(tDet,q*3.1,clamp(log2(px*3.1*512.),0.,9.)).b-.5;float k=1.-smoothstep(.008,.022,px),g=px<.012?textureLod(tDet,vec2(q.x+q.y,q.y-q.x)*.9,clamp(log2(px*.9*512.),3.,9.)).r-.5:0.;f*=k;alb*=1.+.10*f+.16*g;rough=clamp(rough+.20*f+.10*g,.28,1.);}
 }`;
 const SOLID_F=COMMON+HEAD_F+DETAIL+`
 void main(){vec3 n=normalize(vN.xyz);if(!gl_FrontFacing)n=-n;vec3 p=vP.xyz,V=cameraPosition-p;float d=length(V);V/=d;vec3 alb=vA.rgb;float rough=vA.w,metal=vB.x;
  if(vN.w>.5)detail(vN.w,p,d,n,alb,rough,vB.w);
  float ndl=max(dot(n,sunDir),0.),sh=ndl>0.?sunlight(p,normalize(vN.xyz)*(gl_FrontFacing?1.:-1.),ndl):0.;
- vec3 L=vL.rgb*(gl_FrontFacing?1.:.35)*(1.+lift*3.*exp(-7.*dot(vL.rgb,vec3(.2126,.7152,.0722))))+lift*.02,c=alb*(1.-metal)*(L+sunRad*ndl*sh); // lift: the eye gets used to a dark room // the back of a face that was left open is inside something: less sky
- if(rough<.82){float nv=clamp(dot(n,V),.03,1.);vec3 F0=mix(vec3(.04),alb,metal),F=F0+max(vec3(1.-rough)-F0,vec3(0.))*pow5(1.-nv);c+=mix(L,envRough(boxed(p,reflect(-V,n)),rough),mix(.08,1.,vL.a))*F; // where the sky is covered the surroundings are mirrored, with the light found there
+ vec3 L=vL.rgb*(gl_FrontFacing?1.:.35)*(1.+lift*3.*exp(-7.*dot(vL.rgb,vec3(.2126,.7152,.0722))))+lift*.02;L=mix(vec3(dot(L,LU)),L,.65)*1.2;vec3 c=alb*(1.-metal)*(L+sunRad*ndl*sh); // lift: the eye gets used to a dark room // the back of a face that was left open is inside something: less sky
+ if(rough<.82){float nv=clamp(dot(n,V),.03,1.);vec3 F0=mix(vec3(vN.w>6.5?vB.w:.04),alb,metal),F=F0+max(vec3(1.-rough)-F0,vec3(0.))*pow5(1.-nv);c+=mix(L,envRough(boxed(p,reflect(-V,n)),rough),mix(.08,1.,max(vL.a,roomK)))*F; // where the sky is covered the surroundings are mirrored, with the light found there
   if(sh>0.){vec3 h=normalize(V+sunDir);float nh=max(dot(n,h),0.),lh=max(dot(sunDir,h),0.),a=rough*rough,a2=a*a,q=nh*nh*(a2-1.)+1.;c+=sunRad*F*ndl*sh*min(a2/(q*q*max(.1,lh*lh)*(rough+.5)*4.),12.);}}
  o=vec4(tone(haze(c,d,V))+dith(),1.);}`;
 // pane: body colour with its opacity, mirror image on top ; the fence mesh is in the same pass
@@ -87,18 +99,18 @@ void main(){vec3 p=vW,V=cameraPosition-p;float d=length(V);V/=d;vec2 q=p.xz,g=(q
  vec2 a=mat2(.982,-.189,.189,.982)*q/12.288,b=mat2(-.459,-.888,.888,-.459)*q/11.484+vec2(.37,.61);mat2 A=mat2(.982,-.189,.189,.982)/12.288,B=mat2(-.459,-.888,.888,-.459)/11.484;
  float mx=smoothstep(.46,.54,n1);vec3 r=vec3(0.);if(mx<1.)r+=textureGrad(tSlab,a,A*dx,A*dy).rgb*(3.-3.*mx);if(mx>0.)r+=textureGrad(tSlab,b,B*dx,B*dy).rgb*3.*mx;float h=clamp(dot(r,vec3(.17)),0.,1.);
  float film=0.,pud=0.,damp=0.;
- if(k>0.){vec3 mac=textureGrad(tMacro,m,dx/vec2(104.,112.),dy/vec2(104.,112.)).rgb*.5;alb=mix(alb,mac,k);
+ if(k>0.){vec3 mac=textureGrad(tMacro,m,dx/vec2(104.,112.),dy/vec2(104.,112.)).rgb*.5;mac=mix(vec3(.205,.160,.119),mix(vec3(dot(mac,LU)),mac,.85),.55);alb=mix(alb,mac,k);
   float w0=textureLod(tWet,m,0.).r,w=w0+(.5-h)*.30+(n2-.5)*.3,wd=w0+(.5-h)*.15+(n2-.5)*.30+(n1-.5)*.5;damp=smoothstep(.49,.56,wd)*k;film=smoothstep(.60,.70,w)*k;pud=smoothstep(.755,.79,w)*k;
-  vec3 dry=alb*mix(1.,.80,smoothstep(.385,.47,wd)*k);alb=mix(dry,alb*vec3(.45,.405,.36),damp)*(1.-.2*pud);
+  vec3 dry=alb*mix(1.,.80,smoothstep(.385,.47,wd)*k);alb=mix(dry,alb*vec3(.58,.555,.52),damp)*(1.-.2*pud);
   vec2 j=abs(fract((q+vec2(1.7,1.95)+(n1-.5)*.05)/vec2(3.05,3.2)+.5)-.5)*vec2(3.05,3.2);float pw=d*pxAng*1.5+.004,jl=max(1.-smoothstep(.002,.002+pw,j.x),1.-smoothstep(.002,.002+pw,j.y))*min(1.,.008/pw);alb*=1.-.55*jl*smoothstep(.42,.58,textureLod(tDet,q*.05+.5,1.).r)*(1.-pud);}
  else alb*=mix(1.,1.25,slab*.5);
  alb*=mix(vec3(1.),r,slab*(1.-.55*pud))*(.86+.28*n2);
  vec3 L=vec3(.36,.41,.50);if(litYard>.5&&p.y>-.1){vec2 u=(q-litBox.xy)/(litBox.zw-litBox.xy);vec2 s=min(u,1.-u)*(litBox.zw-litBox.xy);float f=smoothstep(0.,2.,min(s.x,s.y));vec3 y=textureLod(tYardLit,clamp(u,0.,1.),0.).rgb;L=mix(L,y*y*lightScale,f);}
- float nl=sunDir.y,sh=d<140.?sunlight(p,vec3(0.,1.,0.),nl):1.;vec3 c=alb*(L+sunRad*nl*sh);
+ L=mix(vec3(dot(L,LU)),L,.7)*1.35;float nl=sunDir.y,sh=d<140.?sunlight(p,vec3(0.,1.,0.),nl):1.;vec3 c=alb*(L+sunRad*nl*sh);
  if(film+pud>.01){vec3 R=reflect(-V,vec3(0.,1.,0.));R.xz+=(n2-.5)*.012;R=normalize(R);float F=.02+.98*pow5(1.-max(V.y,0.));vec3 s=mix(envRough(R,.25),envSharp(R,.006),pud);c=mix(c,s,F*mix(film*.45,1.,pud)*min(1.,dot(L,vec3(.8))));}
  o=vec4(tone(haze(c,d,V))+dith(),1.);}`;
 const SKY_V=`out vec3 vD;uniform mat4 invVP;void main(){vec4 a=invVP*vec4(position.xy,1.,1.);vD=a.xyz/a.w-cameraPosition;gl_Position=vec4(position.xy,1.,1.);}`;
-const SKY_F=COMMON+`in vec3 vD;uniform sampler2D tSky;layout(location=0) out highp vec4 o;void main(){vec2 q=equi(normalize(vD)),h=.75/vec2(textureSize(tSky,0));vec3 c=.25*(textureLod(tSky,q+h*vec2(1.,.4),0.).rgb+textureLod(tSky,q+h*vec2(-.4,1.),0.).rgb+textureLod(tSky,q+h*vec2(-1.,-.4),0.).rgb+textureLod(tSky,q+h*vec2(.4,-1.),0.).rgb);c=c*c*8.;o=vec4(tone(c)+dith(),1.);}`;
+const SKY_F=COMMON+`in vec3 vD;uniform sampler2D tSky;layout(location=0) out highp vec4 o;void main(){vec2 q=equi(normalize(vD)),h=.75/vec2(textureSize(tSky,0));vec3 c=.5*(textureLod(tSky,q+h*vec2(.7,.45),0.).rgb+textureLod(tSky,q-h*vec2(.7,.45),0.).rgb);vec3 D=normalize(vD);c=air(c*c*8.,D.y);if(D.y>.03){vec2 k=D.xz/(D.y+.16);float v=textureLod(tDet,k*.045,0.).r*.62+textureLod(tDet,k.yx*vec2(.13,.21)+.3,0.).r*.38;v=smoothstep(.47,.66,v)*smoothstep(.03,.22,D.y);c=mix(c,vec3(1.62,1.68,1.76),v*.42);}o=vec4(tone(c)+dith(),1.);}`;
 
 // plants: instanced ; uv.x < .5 frond, > .5 hanging leaves ; color = tint
 const LEAF_V=`in vec3 tint;out vec2 vU;out vec3 vC,vM,vQ;uniform float sway,time;void main(){vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);w.x+=sway*sin(time*1.3+w.z*.4)*.06*max(position.y,0.);vQ=w.xyz;vM=normalize(mat3(instanceMatrix)*normal);vU=uv;vC=tint;gl_Position=projectionMatrix*viewMatrix*w;}`;
@@ -145,7 +157,7 @@ export function createShade(renderer,pack){
   const t=new THREE.Texture(im);t.colorSpace=srgb?THREE.SRGBColorSpace:THREE.NoColorSpace;t.flipY=false;t.premultiplyAlpha=false;t.generateMipmaps=mips;t.minFilter=mips?THREE.LinearMipmapLinearFilter:THREE.LinearFilter;t.magFilter=THREE.LinearFilter;t.wrapS=repeat?THREE.RepeatWrapping:THREE.ClampToEdgeWrapping;t.wrapT=repeat===true?THREE.RepeatWrapping:THREE.ClampToEdgeWrapping;t.anisotropy=Math.min(aniso,cap.getMaxAnisotropy());t.userData.bytes=im.width*im.height*4*(mips?4/3:1);t.needsUpdate=true;t.onUpdate=()=>{im.close&&im.close();t.onUpdate=null};mem.set(t,t.userData.bytes);return t}
  const mem=new Map(),free=t=>{if(t&&mem.has(t)){mem.delete(t);t.dispose()}};
  // ---------- materials as a small table
- const N=Math.max(1,J.mats.length),tab=new Float32Array(N*8);const worn={line_red:[.275,.046,.046],line_yellow:[.40,.245,.05],line_white:[.50,.49,.45]};J.mats.forEach((m,i)=>{tab.set([...(worn[m.id]||m.rgb),m.rough],i*4);tab.set([m.metal||0,worn[m.id]?1:m.tex||0,m.a??1,{precast:.35,hall_concrete:.6,hall_concrete_base:.6}[m.id]??.85],(N+i)*4)});const tMat=new THREE.DataTexture(tab,N,2,THREE.RGBAFormat,THREE.FloatType);tMat.needsUpdate=true;
+ const N=Math.max(1,J.mats.length),tab=new Float32Array(N*8);const worn={line_red:[.275,.046,.046],line_yellow:[.40,.245,.05],line_white:[.50,.49,.45]};J.mats.forEach((m,i)=>{const q=LOOK[m.id]||{};tab.set([...(worn[m.id]||q.rgb||m.rgb),q.rough??m.rough],i*4);tab.set([q.metal??m.metal??0,worn[m.id]?1:q.tex??m.tex??0,m.a??1,q.f0??{precast:.35,hall_concrete:.6,hall_concrete_base:.6}[m.id]??.85],(N+i)*4)});const tMat=new THREE.DataTexture(tab,N,2,THREE.RGBAFormat,THREE.FloatType);tMat.needsUpdate=true;
  // ---------- shadow maps: 0 the mock-ups, 1 the whole yard, 2 the figure
  const lut=new Float32Array(1024);for(let i=0;i<1024;i++){const q=Math.min(1,Math.max(0,((i+.5)/1024-.001)/.998))**2,c=q<.24?.24*(q/.24)**1.42:1-.76*((1-q)/.76)**1.42;lut[i]=c<=.0031308?c*12.92:1.055*c**(1/2.4)-.055}
  const tLut=new THREE.DataTexture(Uint16Array.from(lut,THREE.DataUtils.toHalfFloat),1024,1,THREE.RedFormat,THREE.HalfFloatType);tLut.minFilter=tLut.magFilter=THREE.LinearFilter;tLut.needsUpdate=true;
@@ -157,8 +169,8 @@ export function createShade(renderer,pack){
  const corners=(b,y)=>[0,1,2,3,4,5,6,7].map(i=>[b[i&1?3:0],i&2?(y??b[4]):Math.max(0,b[1]),b[i&4?5:2]]);
  const own=(J.zones||[]).filter(z=>!['yard','far','crane'].includes(z.key)).flatMap(z=>corners(z.box));fit(M0,own.length?own:corners([-27,0,-17,27,16,17]),70,.6);fit(M1,corners([-62,0,-62,42,16,62]),90,1);
  const envBlank=blank(75,82,90);
- const U={sunDir:u(sun),sunRad:u(new THREE.Vector3(...J.sun.rad)),ev:u(EV),lift:u(0),figOn:u(0),pxAng:u(.0012),mSh0:u(M0.m),mSh1:u(M1.m),mSh2:u(M2.m),shTexel:u(new THREE.Vector4(1/M0.s,1/M1.s,1.4/M2.s,0)),tSh0:u(M0.d),tSh1:u(M1.d),tSh2:u(M2.d),tDet:u(blank(128,128,128)),tEnvB:u(envBlank),tEnvM:u(envBlank),envPos:u(new THREE.Vector4()),envK:u(1),inn:u(0),envSat:u(.45),envMin:u(new THREE.Vector3()),envMax:u(new THREE.Vector3()),
-  shMove:u(new THREE.Vector2()),sel:u(-1),ghost:u(0),tMat:u(tMat),tDepth:u(null),tLut:u(tLut),lightScale:u(J.lightScale||4),tSlab:u(blank(156,156,156)),slabPx:u(phone?1024:2048),tMacro:u(blank(144,135,121)),tWet:u(blank(0,0,0)),tGround:u(blank(120,110,95)),tYardLit:u(blank(80,80,80)),litBox:u(new THREE.Vector4(0,0,1,1)),litYard:u(0),tSky:u(blank(90,105,130)),tLeaf:u(blank(70,85,45)),tPlant:u(blank(70,85,45)),aSize:u(new THREE.Vector2(1,1)),aView:u(new THREE.Vector3(-100,25,9)),aScale:u(2),invVP:u(new THREE.Matrix4()),sway:u(0),time:u(0),cube:u(Array.from({length:6},()=>new THREE.Vector3(.33,.36,.42)))};
+ const U={sunDir:u(sun),sunRad:u(new THREE.Vector3(...J.sun.rad.map(v=>v*.45+2.36*.55))),ev:u(EV),lift:u(0),figOn:u(0),pxAng:u(.0012),mSh0:u(M0.m),mSh1:u(M1.m),mSh2:u(M2.m),shTexel:u(new THREE.Vector4(1/M0.s,1/M1.s,1.4/M2.s,0)),tSh0:u(M0.d),tSh1:u(M1.d),tSh2:u(M2.d),tDet:u(blank(128,128,128)),tEnvB:u(envBlank),tEnvM:u(envBlank),envPos:u(new THREE.Vector4()),envK:u(1),inn:u(0),envSat:u(.45),envMin:u(new THREE.Vector3()),envMax:u(new THREE.Vector3()),
+  shMove:u(new THREE.Vector2()),sel:u(-1),ghost:u(0),roomK:u(0),tMat:u(tMat),tDepth:u(null),tLut:u(tLut),lightScale:u(J.lightScale||4),tSlab:u(blank(156,156,156)),slabPx:u(phone?1024:2048),tMacro:u(blank(144,135,121)),tWet:u(blank(0,0,0)),tGround:u(blank(120,110,95)),tYardLit:u(blank(80,80,80)),litBox:u(new THREE.Vector4(0,0,1,1)),litYard:u(0),tSky:u(blank(90,105,130)),tLeaf:u(blank(70,85,45)),tPlant:u(blank(70,85,45)),aSize:u(new THREE.Vector2(1,1)),aView:u(new THREE.Vector3(-100,25,9)),aScale:u(2),invVP:u(new THREE.Matrix4()),sway:u(0),time:u(0),cube:u(Array.from({length:6},()=>new THREE.Vector3(.33,.36,.42)))};
  const mk=(v,f,o={},defines)=>{const names=new Set();for(const m of(v+f).matchAll(/uniform\s+(?:highp\s+)?\w+\s+([^;]+);/g))for(const n of m[1].split(','))names.add(n.trim().replace(/\[.*/,''));const un={};for(const n of names)if(U[n])un[n]=U[n];return new THREE.ShaderMaterial({glslVersion:GLSL3,vertexShader:v,fragmentShader:f,uniforms:un,defines:defines||{},...o})};
  const two=THREE.DoubleSide,blend={transparent:true,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,blendEquation:THREE.AddEquation},bare={colorWrite:false,side:two,polygonOffset:true,polygonOffsetFactor:1.5,polygonOffsetUnits:2};
  const S={uniforms:U,texture,phone,
@@ -186,7 +198,7 @@ export function createShade(renderer,pack){
  for(const M of[M0,M1,M2])M.cam.matrixAutoUpdate=true;
  S.drawSun=scene=>{const t=performance.now();suns++;pack.mode&&pack.mode('sun');const f=[],sh=[];scene.traverse(o=>{if(o.userData.figure&&o.visible){o.visible=false;f.push(o)}if(o.userData.shadowOnly){o.visible=true;sh.push(o)}});try{pass(M0,scene);pass(M1,scene)}finally{for(const o of f)o.visible=true;for(const o of sh)o.visible=false;pack.mode&&pack.mode('view')}sunMs=performance.now()-t};
  // the figure throws a shadow of its own, also when it is not drawn itself (first person)
- const P=new THREE.Vector3();S.drawFigure=(g,b,on)=>{roomEnv=b&&byRoom.get(b.floor)||null;U.envK.value=!roomEnv&&b&&on&&/^(deck|room)/.test(b.floor)?.3:1;U.inn.value=b&&on?/^deck/.test(b.floor)||b.link==='L2'?1:b.floor==='room'?.6:0:0;U.figOn.value=on?1:0;if(!on)return;P.set(b.x,b.y,b.z);const r=1.15,h=1.95;fit(M2,[[b.x-r,b.y-.25,b.z-r],[b.x+r,b.y-.25,b.z-r],[b.x-r,b.y-.25,b.z+r],[b.x+r,b.y-.25,b.z+r],[b.x-.6,b.y+h,b.z-.6],[b.x+.6,b.y+h,b.z+.6],[b.x-2.2,b.y-.25,b.z],[b.x+.3,b.y+h,b.z]],1,.05);
+ const P=new THREE.Vector3();S.drawFigure=(g,b,on)=>{roomEnv=b&&(state==='final'||b.floor==='room')&&byRoom.get(b.floor)||null;U.roomK.value=roomEnv?.9:0;U.envK.value=!roomEnv&&b&&on&&/^(deck|room)/.test(b.floor)?.3:1;U.inn.value=b&&on?/^deck/.test(b.floor)||b.link==='L2'?1:b.floor==='room'?.6:0:0;U.figOn.value=on?1:0;if(!on)return;P.set(b.x,b.y,b.z);const r=1.15,h=1.95;fit(M2,[[b.x-r,b.y-.25,b.z-r],[b.x+r,b.y-.25,b.z-r],[b.x-r,b.y-.25,b.z+r],[b.x+r,b.y-.25,b.z+r],[b.x-.6,b.y+h,b.z-.6],[b.x+.6,b.y+h,b.z+.6],[b.x-2.2,b.y-.25,b.z],[b.x+.3,b.y+h,b.z]],1,.05);
   const v=g.visible,vis=[];g.visible=true;g.traverse(o=>{if(o.isMesh){vis.push([o,o.visible]);o.visible=true;if(!o.userData.depth)o.userData.depth=S.figDepth}});pass(M2,g);g.visible=v;for(const[o,x]of vis)o.visible=x};
  // view: called before every picture
  S.view=(camera,h)=>{camera.updateMatrixWorld();U.invVP.value.copy(camera.projectionMatrix).multiply(camera.matrixWorldInverse).invert();U.pxAng.value=2*Math.tan(camera.fov*Math.PI/360)/Math.max(1,h)};
