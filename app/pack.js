@@ -13,7 +13,7 @@ const CH=900,FAR0=12.5,FARP=12,FARG=9.5,HYST=2,SHEET=/glass|_mesh$|canopy_(edge|
 export async function loadPack(base,onProgress=()=>{},{bus=null,phone=false}={}){
  const get=async(u,json)=>{for(let i=0;;i++){try{const r=await fetch(base+u);if(!r.ok)throw Error(u+' '+r.status);return json?await r.json():await unpack(await r.arrayBuffer())}catch(e){if(i)throw e;await new Promise(f=>setTimeout(f,400))}}};
  const[J,PT]=await Promise.all([get('data/pack.json',1),get('data/parts.json',1)]);await MeshoptDecoder.ready;
- const sheets=Uint8Array.from(PT.parts,p=>p[2]===1&&(SHEET.test(p[1])||/^glass/.test((J.mats[p[3]]||{}).id||''))?1:0);let sel=-1;const group=new THREE.Group();group.name='model';let shade=null,state='final',mode='view',nearR=phone?FARP:FAR0,cam=null,dirty=true,cpu=0,redraw=false;const maxNear=phone?3:99,triNear=phone?190000:1e9,failed=[];
+ const sheets=Uint8Array.from(PT.parts,p=>p[2]===1&&(SHEET.test(p[1])||/^glass/.test((J.mats[p[3]]||{}).id||''))?1:0);let sel=-1;const group=new THREE.Group();group.name='model';let shade=null,state='final',mode='view',nearR=phone?FARP:FAR0,cam=null,dirty=true,cpu=0,redraw=false;const maxNear=phone?4:99,triNear=phone?270000:1e9,failed=[];
  // ---------- downloads: four at a time, the most urgent first
  let busy=0;const queue=[];const load=(u,pri)=>new Promise((ok,no)=>{queue.push({u,pri,ok,no});pump()});
  function pump(){while(busy<4&&queue.length){let k=0;for(let i=1;i<queue.length;i++)if(queue[i].pri()<queue[k].pri())k=i;const q=queue.splice(k,1)[0];busy++;get(q.u).then(q.ok,q.no).finally(()=>{busy--;pump()})}}
