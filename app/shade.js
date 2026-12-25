@@ -50,7 +50,7 @@ const SOLID_F=COMMON+HEAD_F+DETAIL+`
 void main(){vec3 n=normalize(vN.xyz);if(!gl_FrontFacing)n=-n;vec3 p=vP.xyz,V=cameraPosition-p;float d=length(V);V/=d;vec3 alb=vA.rgb;float rough=vA.w,metal=vB.x;
  if(vN.w>.5)detail(vN.w,p,d,n,alb,rough,vB.w);
  float ndl=max(dot(n,sunDir),0.),sh=ndl>0.?sunlight(p,normalize(vN.xyz)*(gl_FrontFacing?1.:-1.),ndl):0.;
- vec3 L=vL.rgb*(gl_FrontFacing?1.:.35)*(1.+lift*3.*exp(-7.*dot(vL.rgb,vec3(.2126,.7152,.0722)))),c=alb*(1.-metal)*(L+sunRad*ndl*sh); // lift: the eye gets used to a dark room // the back of a face that was left open is inside something: less sky
+ vec3 L=vL.rgb*(gl_FrontFacing?1.:.35)*(1.+lift*3.*exp(-7.*dot(vL.rgb,vec3(.2126,.7152,.0722))))+lift*.02,c=alb*(1.-metal)*(L+sunRad*ndl*sh); // lift: the eye gets used to a dark room // the back of a face that was left open is inside something: less sky
  if(rough<.82){float nv=clamp(dot(n,V),.03,1.);vec3 F0=mix(vec3(.04),alb,metal),F=F0+max(vec3(1.-rough)-F0,vec3(0.))*pow5(1.-nv);c+=mix(L,envRough(boxed(p,reflect(-V,n)),rough),mix(.08,1.,vL.a))*F; // where the sky is covered the surroundings are mirrored, with the light found there
   if(sh>0.){vec3 h=normalize(V+sunDir);float nh=max(dot(n,h),0.),lh=max(dot(sunDir,h),0.),a=rough*rough,a2=a*a,q=nh*nh*(a2-1.)+1.;c+=sunRad*F*ndl*sh*min(a2/(q*q*max(.1,lh*lh)*(rough+.5)*4.),12.);}}
  o=vec4(tone(haze(c,d,V))+dith(),1.);}`;
@@ -59,7 +59,7 @@ const GLASS_F=COMMON+HEAD_F+`uniform float inn;
 void main(){vec3 n=normalize(vN.xyz);if(!gl_FrontFacing)n=-n;vec3 p=vP.xyz,V=cameraPosition-p;float d=length(V);V/=d;float ndl=max(dot(n,sunDir),0.),a=vB.z;vec3 c;
  if(vA.w>.5){float sh=ndl>0.?sunlight(p,n,ndl):0.;c=vA.rgb*(vL.rgb+sunRad*ndl*sh);}
  else{float nv=clamp(dot(n,V),0.,1.),F=.06+.94*pow5(1.-nv);F=min(F*1.55,1.);vec3 r=reflect(-V,n);vec3 e=envSharp(boxed(p,r),max(length(fwidth(r)),.004));
-  vec3 body=vA.rgb*vA.rgb*(vL.rgb*.4+sunRad*ndl*.02);c=(body*a*(1.-F)+e*F*mix(.45,1.,vL.a)*envK)*(1.-.88*inn);a=(1.-a)*(1.-F);a=mix(a,pow(a,.4),inn); // from inside a room the eye is used to the glass: clearer, less grey veil
+  vec3 body=vA.rgb*vA.rgb*(vL.rgb*.4+sunRad*ndl*.02);c=(body*a*(1.-F)+e*F*mix(.45,1.,vL.a)*envK)*(1.-.88*inn);a=(1.-a)*(1.-F);a=mix(a,pow(a,.26),inn); // from inside a room the eye is used to the glass: clearer, less grey veil
   vec3 h=normalize(V+sunDir);float nh=dot(n,h);if(nh>.9985&&ndl>0.)c+=sunRad*F*4.*smoothstep(.9985,.9999,nh);vec3 q=tone(haze(c,d,V)*(1.-a));o=vec4(q,1.-pow(a,.45)*(1.-dot(q,vec3(.2126,.7152,.0722))));return;}
  o=vec4(tone(haze(c,d,V))*a,a);}`;
 // missing solid part: strong orange with its own shape ; half of the light is that of the place, half is even, so that it stays orange in the shade too

@@ -7,12 +7,13 @@
 // Every zone is cut into small chunks after loading; only the chunks inside the picture are drawn, near ones first, with one call per zone (multi draw).
 import {unpack} from './gz.js';
 import * as THREE from 'three';import {MeshoptDecoder} from '../vendor/meshopt_decoder.module.js';
+const STOREY={tower1:[-9,4.6],tower2:[4.6,9.2],tower3:[9.2,99]};
 const CH=900,FAR0=12.5,FARP=12,FARG=9.5,HYST=2,SHEET=/glass|_mesh$|canopy_(edge|top|soffit)|side_sheet|_roof$|tower_(plywood|ceiling)|room_(bands|skirting|floor|wall)/;
 
 export async function loadPack(base,onProgress=()=>{},{bus=null,phone=false}={}){
  const get=async(u,json)=>{for(let i=0;;i++){try{const r=await fetch(base+u);if(!r.ok)throw Error(u+' '+r.status);return json?await r.json():await unpack(await r.arrayBuffer())}catch(e){if(i)throw e;await new Promise(f=>setTimeout(f,400))}}};
  const[J,PT]=await Promise.all([get('data/pack.json',1),get('data/parts.json',1)]);await MeshoptDecoder.ready;
- const sheets=Uint8Array.from(PT.parts,p=>p[2]===1&&(SHEET.test(p[1])||/^glass/.test((J.mats[p[3]]||{}).id||''))?1:0);let sel=-1;const group=new THREE.Group();group.name='model';let shade=null,state='final',mode='view',nearR=phone?FARP:FAR0,cam=null,dirty=true,cpu=0,redraw=false;const maxNear=phone?3:99,triNear=phone?175000:1e9,failed=[];
+ const sheets=Uint8Array.from(PT.parts,p=>p[2]===1&&(SHEET.test(p[1])||/^glass/.test((J.mats[p[3]]||{}).id||''))?1:0);let sel=-1;const group=new THREE.Group();group.name='model';let shade=null,state='final',mode='view',nearR=phone?FARP:FAR0,cam=null,dirty=true,cpu=0,redraw=false;const maxNear=phone?3:99,triNear=phone?190000:1e9,failed=[];
  // ---------- downloads: four at a time, the most urgent first
  let busy=0;const queue=[];const load=(u,pri)=>new Promise((ok,no)=>{queue.push({u,pri,ok,no});pump()});
  function pump(){while(busy<4&&queue.length){let k=0;for(let i=1;i<queue.length;i++)if(queue[i].pri()<queue[k].pri())k=i;const q=queue.splice(k,1)[0];busy++;get(q.u).then(q.ok,q.no).finally(()=>{busy--;pump()})}}
@@ -46,16 +47,17 @@ export async function loadPack(base,onProgress=()=>{},{bus=null,phone=false}={})
   for(let i=0;i<L.length;i++){const k=L[i];if(mask){if(mode!=='warm'&&!(ghost&&k.sheet)&&!(mode==='mask'&&sel>=0&&k.who.includes(sel)&&!(k.st===2&&!now||k.st===1&&state==='now')))continue}else if(!gap&&mode!=='warm'&&(k.st===1&&now||k.st===2&&!now))continue;if(!sun){let ok=true;for(let j=0;j<6;j++){const p=fr[j];if(p[0]*(k.cx+off[0])+p[1]*(k.cy+off[1])+p[2]*(k.cz+off[2])+p[3]<-(Math.abs(p[0])*k.hx+Math.abs(p[1])*k.hy+Math.abs(p[2])*k.hz)){ok=false;break}}if(!ok)continue;const x=Math.max(0,Math.abs(k.cx-px)-k.hx),y=Math.max(0,Math.abs(k.cy-py)-k.hy),z=Math.max(0,Math.abs(k.cz-pz)-k.hz);k.d=x*x+y*y+z*z}show.push(k)}
   if(!sun&&show.length>1)show.sort(u.kind==='glass'?(a,b)=>b.d-a.d:(a,b)=>a.d-b.d);
   for(const k of show){if(n&&A[n-1]/4+B[n-1]===k.i0)B[n-1]+=k.n;else{A[n]=k.i0*4;B[n]=k.n;n++}tri+=k.n}m._multiDrawCount=n;u.tri=tri/3;cpu+=performance.now()-t}
- function build(z,lod){const o=z[lod];if(o.meshes||!shade)return;const near=lod==='near';o.meshes=[];const has=(k,mov)=>o.chunks.some(c=>c.mov===mov&&KIND[k](c)),movs=[...new Set(o.chunks.map(c=>c.mov))];for(const v of movs)for(const k of KINDS)if(has(k,v))o.meshes.push(mesh(z,o,k,v,near));
+ function build(z,lod){const o=z[lod];if(!o||o.meshes||!shade)return;const near=lod==='near';o.meshes=[];const has=(k,mov)=>o.chunks.some(c=>c.mov===mov&&KIND[k](c)),movs=[...new Set(o.chunks.map(c=>c.mov))];for(const v of movs)for(const k of KINDS)if(has(k,v))o.meshes.push(mesh(z,o,k,v,near));
   const t=o.lit[lk()];if(t&&t.isBufferAttribute)o.g.setAttribute('aLit',t);visible()}
- function visible(){for(const z of zones){const best=z.near?'near':'far',use=mode==='sun'?best:z.near&&(z.close||!z.far)?'near':'far';for(const l of['near','far']){const o=z[l];if(!o||!o.meshes)continue;for(const m of o.meshes){const k=m.userData.kind;m.visible=mode==='warm'||l===use&&(k==='mask'?mode==='mask'||mode==='pick'&&state==='gap':mode!=='mask'&&(k!=='gap'||state==='gap'&&mode!=='sun'))}}}}
+ const fine=z=>!!(z.near&&z.near.meshes); // the near set counts only when it can be drawn: until its light has come the far set stays
+ function visible(){for(const z of zones){const best=fine(z)?'near':'far',use=mode==='sun'?best:fine(z)&&(z.close||!z.far)?'near':'far';for(const l of['near','far']){const o=z[l];if(!o||!o.meshes)continue;for(const m of o.meshes){const k=m.userData.kind;m.visible=mode==='warm'||l===use&&(k==='mask'?mode==='mask'||mode==='pick'&&state==='gap':mode!=='mask'&&(k!=='gap'||state==='gap'&&mode!=='sun'))}}}}
  // ---------- start: far set of all zones, then the near ones by distance
  const zones=J.zones.map(z=>({id:z.id,key:z.key,box:z.box,J:z,near:null,far:null,close:false,d:1e9,asked:false}));const size=L=>Math.max(L.vb[0]+L.vb[1],L.ib[0]+L.ib[1]),litOf=L=>L.lit&&L.lit.final?L.nv*1.6:0,total=zones.reduce((s,z)=>s+size(z.J.far),0);let done=0;onProgress(0,total);
  const url=L=>`data/${L.url}?v=${L.geo||J.date}`;
  await Promise.all(zones.map(async z=>{try{const b=await load(url(z.J.far),()=>0);z.far=decode(z,z.J.far,b);await light(z,'far','final')}catch(e){failed.push(z.J.far.url);console.warn('zone',z.key,e)}done+=size(z.J.far);onProgress(done,total)}));
  if(failed.length>2)throw Error('model files missing: '+failed.join(', '));
  let allNear;const loaded=new Promise(f=>allNear=f);let open=zones.length;
- async function fetchNear(z){if(z.asked||z.near)return;z.asked=true;try{const b=await load(url(z.J.near),()=>z.d);await new Promise(f=>requestAnimationFrame(f));z.near=decode(z,z.J.near,b);await light(z,'near',lk(),()=>z.d);build(z,'near');redraw=true;visible();bus&&bus.emit('sun')}catch(e){failed.push(z.J.near.url);console.warn('zone',z.key,e)}finally{if(phone&&z.near)z.asked=false;if(--open===0){allNear();rest()}}}
+ async function fetchNear(z){if(z.asked||z.near)return;z.asked=true;try{const b=await load(url(z.J.near),()=>z.d);await new Promise(f=>requestAnimationFrame(f));z.near=decode(z,z.J.near,b);await light(z,'near',lk(),()=>z.d);build(z,'near');redraw=true;dirty=true;visible();bus&&bus.emit('sun')}catch(e){failed.push(z.J.near.url);console.warn('zone',z.key,e)}finally{if(phone&&z.near)z.asked=false;if(--open===0){allNear();rest()}}}
  // the light of the other states, when everything else is there
  function rest(){if(phone)return;for(const k of['final','now'])for(const z of zones)for(const l of['far','near'])if(z[l])light(z,l,k,()=>100)}
  function drop(z){const o=z.near;if(!o)return;for(const m of o.meshes||[])group.remove(m);o.g.dispose();z.near=null;z.close=false;open++}
@@ -64,8 +66,9 @@ export async function loadPack(base,onProgress=()=>{},{bus=null,phone=false}={})
   setShade(s){shade=s;for(const z of zones)for(const l of['far','near'])if(z[l])build(z,l);visible()},
   mode(m){if(m===mode)return;mode=m;visible()},near(d){nearR=d;dirty=true},get nearDist(){return nearR},
   update(c){let ch=redraw;redraw=false;const cr=lk()==='now'&&J.movers.find(q=>q.kind==='crane'),reach=state==='gap'?Math.min(nearR,FARG):nearR;for(const z of zones){let b=z.box;if(cr&&z.key==='crane')b=b.map((v,i)=>v+cr.now[i%3]);z.d=Math.hypot(Math.max(b[0]-c.x,0,c.x-b[3]),Math.max(b[1]-c.y,0,c.y-b[4]),Math.max(b[2]-c.z,0,c.z-b[5]))}
-   const l=[...zones].sort((a,b)=>a.d-b.d);let n=0,nt=0;for(const z of l){const surround=z.key==='far'||z.key==='yard',want=phone&&surround?false:z.d<reach+(z.close?HYST:0)&&n<maxNear&&(!n||nt+z.J.near.ni/3<triNear);if(want){n++;nt+=z.J.near.ni/3;if(!z.near)fetchNear(z)}else if(!phone)fetchNear(z);const k=want&&!!z.near;if(k!==z.close){z.close=k;ch=true}}
-   if(phone){const o=l.filter(z=>z.near&&!z.close);if(o.length+n>maxNear+1)for(const z of o.slice(1))drop(z)}if(ch||dirty){dirty=false;visible()}return ch},
+   const st=z=>{const r=STOREY[z.key];return r&&(c.y<r[0]||c.y>=r[1])?1:0},l=[...zones].sort((a,b)=>a.d-b.d||st(a)-st(b));let n=0,nt=0; // inside several boxes at once (tower): the storey with the eye in it first
+   for(const z of l){const surround=z.key==='far'||z.key==='yard',want=phone&&surround?false:z.d<reach+(z.close?HYST:0)&&n<maxNear&&(!n||nt+z.J.near.ni/3<triNear);if(want){n++;nt+=z.J.near.ni/3;if(!z.near)fetchNear(z)}else if(!phone)fetchNear(z);const k=want&&fine(z);if(k!==z.close){z.close=k;ch=true}}
+   if(phone){const o=l.filter(z=>fine(z)&&!z.close);if(o.length+n>maxNear+1)for(const z of o.slice(1))drop(z)}if(ch||dirty){dirty=false;visible()}return ch},
   setState(s){if(s===state)return;const k0=lk();state=s;dirty=true;const k=lk();for(const z of zones)for(const l of['far','near']){const o=z[l];if(!o)continue;if(k!==k0){const t=o.lit[k];if(t&&t.isBufferAttribute)o.g.setAttribute('aLit',t);else light(z,l,k,()=>z.d)}for(const m of o.meshes||[])if(m.userData.mov)place(m)}visible()},
   door(id,v){doors[id]=v;for(const z of zones)for(const l of['far','near'])for(const m of z[l]&&z[l].meshes||[])if(m.userData.mov===id)place(m)},
   part(id){const p=PT.parts[id];return p?{unit:PT.units[p[0]],name:p[1],st:p[2],mat:p[3]}:null},

@@ -86,7 +86,7 @@ async function boot(){
   if(fig.update(dt,b,{pitch:C.pitch})===true&&C.showFigure)busy=true;fig.setVisible(!over&&C.showFigure);return[b,busy]}
  // brighter picture in dark places, as an eye or a camera does it: [stops, lift of the darkest light]
  const zone=k=>(P.json&&P.json.zones||[]).filter(z=>k.test(z.key)).map(z=>z.box),RF=zone(/^canopy/),TW=zone(/^tower1/),under=(l,b)=>l.some(q=>b.x>q[0]&&b.x<q[3]&&b.z>q[2]&&b.z<q[5]);
- function eye(b){if(b.floor==='room')return W.state==='final'?[.8,.8]:[.35,.4];if(C.indoor)return W.state==='final'?[1.2,1.7]:[1.1,.9];if(b.floor==='v4a'||b.floor==='v4b')return[.3,.4];if(b.floor==='yard'&&(W.state==='final'&&under(RF,b)||under(TW,b)))return[.5,.45];return[0,.2]}
+ function eye(b){if(b.floor==='room')return W.state==='final'?[.8,.8]:[.35,.4];if(C.indoor)return W.state==='final'?[2.1,3]:[1.6,2];if(b.floor==='v4a'||b.floor==='v4b')return[.3,.45];if(b.floor==='yard'&&(W.state==='final'&&under(RF,b)||under(TW,b)))return[.5,.45];return[0,.2]}
  let acc=0;function render(i=-1){if(sun){sun=false;S.drawSun(scene)}if(i<1)S.drawFigure(fig.group,W.body(),!over);S.render(scene,camera,i);frames++}
  let lb='';function loop(t){requestAnimationFrame(loop);const dt=last?Math.min(.2,(t-last)/1000):.016,ms=last?t-last:16;last=t;const inp=input.update(dt);tour.update(dt);const[b,busy]=sim(dt,move);
   const pb=`${b.x.toFixed(3)},${b.z.toFixed(3)},${b.floor},${b.link}`;if(pb!==lb){lb=pb;bus.emit('body',b)}
@@ -102,7 +102,7 @@ async function boot(){
  requestAnimationFrame(loop);world.loadPlants();ui.ready&&ui.ready();bus.emit('ready');if(!ui.hasStart||sv&&sv.started||TEST&&!Q.get('start'))api.begin();
 
  if(TEST){const gl=renderer.getContext(),px=new Uint8Array(4),frame=()=>{render();gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px)};
-  window.__walk={ready:true,bus,api,S,THREE,scene,camera,renderer,P,goto:k=>go(k),setState:s=>api.setState(s),setPerson:n=>{api.setPerson(n);C.snap();C.update(0,W.body())},body:()=>({...W.body(),state,person,mode:C.autoFirst?1:person,cam:camera.position.toArray(),pitch:C.pitch}),
+  window.__walk={ready:true,bus,api,W,S,THREE,scene,camera,renderer,P,goto:k=>go(k),setState:s=>api.setState(s),setPerson:n=>{api.setPerson(n);C.snap();C.update(0,W.body())},body:()=>({...W.body(),state,person,mode:C.autoFirst?1:person,cam:camera.position.toArray(),pitch:C.pitch}),
    view(v){over=v||null;if(v){camera.position.set(...v.pos);camera.up.set(0,1,0);camera.lookAt(...v.target);if(v.fov){camera.fov=v.fov;camera.updateProjectionMatrix()}fig.setVisible(false)}draw()},
    step(s,i={}){let n=Math.round(s*60),r;while(n-->0)r=sim(1/60,i);draw();return r&&r[0]},tap:(x,y)=>tap(x,y),route:t=>api.walkTo(t),
    frameMs(n=30){const l=[];for(let i=0;i<n;i++){const t=performance.now();frame();l.push(performance.now()-t)}const s=[...l].sort((a,b)=>a-b);return{median:s[n>>1],p95:s[Math.min(n-1,Math.floor(n*.95))],list:l}},
