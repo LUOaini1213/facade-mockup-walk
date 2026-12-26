@@ -17,11 +17,16 @@ async function boot(){
  let renderer=null;try{const gl=Q.get('nogl')?null:canvas.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance',stencil:false});if(gl)renderer=new THREE.WebGLRenderer({canvas,context:gl,antialias:false})}catch(e){console.warn(e)}
  if(!renderer||typeof WebAssembly!=='object'||!canUnpack){ui.fallback(renderer?'wasm':'webgl2');return}
  renderer.toneMapping=THREE.NoToneMapping;renderer.setClearColor(0xbfd0dc);
- const [ff,fn,vf,vn]=await Promise.all(['floor_final','floor_now','vox_final','vox_now'].map(n=>file(`data/${n}.bin`)));
+ const [[ff,fn,vf,vn],pano]=await Promise.all([Promise.all(['floor_final','floor_now','vox_final','vox_now'].map(n=>file(`data/${n}.bin`))),createPano({base:BASE,bus,lang:()=>api.lang,map:()=>ui.photoMap()})]); // 360 degree pictures; any number of points, also none
+ // while the large faces of a picture are on their way nothing else is loaded: no new file of the model, no texture ; as long as a picture is open (few) one file at a time, so that the next picture comes quickly
+ const gate={on:false,few:false,go(){},list:[],free(){return gate.on?new Promise(r=>gate.list.push(r)):Promise.resolve()}};bus.on('pano',(id,i)=>{const on=id!==null&&!(i&&'sharp'in i),few=id!==null;if(on===gate.on&&few===gate.few)return;gate.on=on;gate.few=few;if(!on){gate.go();gate.list.splice(0).forEach(f=>f())}});
  const W=createWalker(J,{final:ff,now:fn}),F=createFollower(W),scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(62,1.6,.15,900),C=createCam(camera,{final:readVox(J.vox,vf),now:readVox(J.vox,vn)});
- const P=await loadPack(BASE,(a,n)=>bus.emit('progress',a,n),{bus,phone:matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<600}),S=createShade(renderer,P);P.setShade&&P.setShade(S);
- const world=await createWorld(S,BASE),fig=createFigure(S,{floors:J}),ql=createQuality(renderer,P,n=>S.setSamples(n));scene.add(world.group,P.group,fig.group);
- const pano=await createPano({base:BASE,bus,lang:()=>api.lang});scene.add(pano.markers); // 360 degree pictures; any number of points, also none
+ // the photo tour needs only its pictures: it can start while the model is still loading
+ api.W=W;pano.reach=(p,h,max)=>{let t=.4;while(t<max&&W.dist(p.floor,p.pos[0]-Math.sin(h)*t,p.pos[2]-Math.cos(h)*t)>.3)t+=.1;return t};let back=null;
+ api.pano=pano;api.photo=async()=>pano.isOpen||!!pano.points.length&&pano.open(pano.points[0].id,undefined,{home:true});pano.onClose=()=>bus.emit('photoleft');pano.onLost=()=>bus.emit('photolost');bus.emit('photos',pano.points.length);
+ const P=await loadPack(BASE,(a,n)=>bus.emit('progress',a,n),{bus,gate,phone:matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<600});await gate.free();const S=createShade(renderer,P);P.setShade&&P.setShade(S);
+ await gate.free();const world=await createWorld(S,BASE),fig=createFigure(S,{floors:J}),ql=createQuality(renderer,P,n=>S.setSamples(n));scene.add(world.group,P.group,fig.group);
+ scene.add(pano.markers);
  const input=createInput(canvas,bus);input.enabled=false;const phoneW=()=>Math.min(innerWidth,innerHeight)<600;
 
  // ---------- places, states, persons
@@ -37,8 +42,11 @@ async function boot(){
   begin(){if(started)return;started=true;input.enabled=true;bus.emit('begin');draw()}});
  Object.defineProperties(api,{state:{get:()=>state,configurable:true},person:{get:()=>person,configurable:true},shown:{get:()=>C.autoFirst?1:person},place:{get:()=>placeKey},walking:{get:()=>F.active},quality:{get:()=>ql.level},started:{get:()=>started}});
  const tour=createTour(bus,api);api.tour=tour;
- let panoGoal=null;const openPano=async id=>{const p=pano.point(id),b=W.body();panoGoal=null;if(!p||W.state!=='final')return false;F.stop();bus.emit('any');W.place({floor:p.floor,x:p.pos[0],z:p.pos[2],h:b.h});input.enabled=false;const ok=await pano.open(id,b.h,{pitch:C.pitch,fov:camera.fov});if(!ok)input.enabled=started;draw();return ok};
- pano.onAsk=openPano;pano.onClose=r=>{W.turn(r.heading-W.body().h);C.pitch=r.pitch;C.snap();input.enabled=started;draw()};bus.on('move',(x,z)=>{if(x||z)panoGoal=null});bus.on('place',()=>{panoGoal=null});Object.assign(api,{pano,openPano});
+ let panoGoal=null;const openPano=async(id,own)=>{const b=W.body();panoGoal=null;if(!pano.point(id)||W.state!=='final')return false;F.stop();bus.emit('any');input.enabled=false;const ok=await(own?pano.open(id,undefined,{home:!started}):pano.open(id,b.h,{pitch:C.pitch,fov:camera.fov}));input.enabled=ok?false:started;draw();return ok}; // two clicks at once: the first one gives up, the second one opens
+ // back from the pictures: to the start page when he came from there, else the visitor stands at the last point and looks the same way ; a point on a stair: on the floor below it
+ const stand=r=>{const p=pano.point(r.id);F.stop();arr=turn=null;W.place({floor:p.floor,x:p.pos[0],z:p.pos[2],h:r.heading});C.pitch=r.pitch;C.snap()};pano.onAsk=openPano;pano.onClose=r=>{const s=back;back=null;last=0;if(!started){if(s)api.setState(s);bus.emit('photoleft');return}stand(r);if(s)api.setState(s);input.enabled=true;bus.emit('photoback');draw()};
+ // photo tour: from the start page at the first point, from the walk at the nearest one ; the pictures show the finished state, afterwards the state is the one before
+ api.photo=async()=>{if(pano.isOpen)return true;if(!pano.points.length)return false;if(tour.active)tour.stop();const s=state;if(s!=='final')api.setState('final');const ok=await(started?openPano(pano.nearest(W.body())):openPano(pano.points[0].id,true));if(s!=='final'){if(ok)back=s;else api.setState(s)}return ok};bus.on('move',(x,z)=>{if(x||z)panoGoal=null});bus.on('place',()=>{panoGoal=null});Object.assign(api,{openPano});
 
  // ---------- input
  const choose=id=>{S.setSelected(id);selT=id<0?-1:0;S.setTint(id<0?0:.2)};
@@ -88,18 +96,20 @@ async function boot(){
  const zone=k=>(P.json&&P.json.zones||[]).filter(z=>k.test(z.key)).map(z=>z.box),RF=zone(/^canopy/),TW=zone(/^tower1/),under=(l,b)=>l.some(q=>b.x>q[0]&&b.x<q[3]&&b.z>q[2]&&b.z<q[5]);
  function eye(b){if(b.floor==='room')return W.state==='final'?[.8,.8]:[.35,.4];if(C.indoor)return W.state==='final'?[1.35,2.2]:[1.25,1.4];if(b.floor==='v4a'||b.floor==='v4b')return[.3,.45];if(b.floor==='yard'&&(W.state==='final'&&under(RF,b)||under(TW,b)))return[.65,.5];return[0,.2]}
  let acc=0;function render(i=-1){if(sun){sun=false;S.drawSun(scene)}if(i<1)S.drawFigure(fig.group,W.body(),!over);S.render(scene,camera,i);frames++}
- let lb='';function loop(t){requestAnimationFrame(loop);const dt=last?Math.min(.2,(t-last)/1000):.016,ms=last?t-last:16;last=t;const inp=input.update(dt);tour.update(dt);const[b,busy]=sim(dt,move);
+ let lb='';function loop(t){requestAnimationFrame(loop);if(pano.isOpen){last=0;return} // the picture covers the walk: nothing to draw, nothing to load
+  const dt=last?Math.min(.2,(t-last)/1000):.016,ms=last?t-last:16;last=t;const inp=input.update(dt);tour.update(dt);const[b,busy]=sim(dt,move);
   const pb=`${b.x.toFixed(3)},${b.z.toFixed(3)},${b.floor},${b.link}`;if(pb!==lb){lb=pb;bus.emit('body',b)}
   pano.signs(camera,innerHeight);const c=camera,k=`${c.position.x.toFixed(4)},${c.position.y.toFixed(4)},${c.position.z.toFixed(4)},${c.rotation.x.toFixed(5)},${c.rotation.y.toFixed(5)},${c.fov.toFixed(2)}`;
   const a=P.update(c.position,dt),w=world.update(dt,c.position);if(k!==pose||busy||inp||a===true||w===true||F.active){pose=k;draw()}ui.update&&ui.update(dt,b);
   if(rest)return;if(performance.now()-active>300){if(!acc){still++;ql.still()}render(acc++);rest=acc>=S.samples;return}acc=0;ql.tick(ms);render()}
- canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();const b=W.body(),o=store.get();store.set({b,state,person,pitch:C.pitch,n:(o&&o.n||0)+1,started});if(!(o&&o.n>=2))location.reload();else ui.fallback('lost')});
+ canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();const b=W.body(),o=store.get();const v=pano.isOpen?pano.view():pano.lost&&performance.now()-pano.lost.at<3000?pano.lost:null;store.set({b,state:back||state,person,pitch:C.pitch,n:(o&&o.n||0)+1,started,pano:v?{id:v.id,h:v.heading,pitch:v.pitch,fov:v.fov}:null});if(!(o&&o.n>=2))location.reload();else ui.fallback('lost')});
 
  // ---------- begin: address, or the place before a lost graphics context
  const sv=store.get();W.setState('final');C.setMode(person);go(H.get('p')&&place(H.get('p'))?H.get('p'):'start');if(H.get('v'))api.setPerson(+H.get('v'));if(H.get('s'))api.setState(H.get('s'));
  if(sv&&sv.b){api.setState(sv.state);api.setPerson(sv.person);W.place(sv.b);C.pitch=sv.pitch;ql.set('smooth');setTimeout(()=>store.set(null),60000)}C.snap();resize();camera.updateMatrixWorld();S.drawFigure(fig.group,W.body(),true);S.warm&&S.warm(scene,camera);
  addEventListener('hashchange',()=>{const h=new URLSearchParams(location.hash.slice(1));if(h.get('l'))api.setLang(h.get('l'));if(h.get('s'))api.setState(h.get('s'));if(h.get('v'))api.setPerson(+h.get('v'));if(h.get('p'))api.goto(h.get('p'))});
- requestAnimationFrame(loop);world.loadPlants();ui.ready&&ui.ready();bus.emit('ready');if(!ui.hasStart||sv&&sv.started||TEST&&!Q.get('start'))api.begin();
+ requestAnimationFrame(loop);gate.free().then(()=>world.loadPlants());ui.ready&&ui.ready();bus.emit('ready');if(!ui.hasStart||sv&&sv.started||TEST&&!Q.get('start'))api.begin();
+ if(sv&&sv.pano&&!pano.isOpen&&pano.point(sv.pano.id)){const s=state;if(s!=='final')api.setState('final');input.enabled=false;pano.open(sv.pano.id,sv.pano.h,{pitch:sv.pano.pitch,fov:sv.pano.fov,home:!started,quiet:true}).then(ok=>{if(ok){if(s!=='final')back=s}else{input.enabled=started;if(s!=='final')api.setState(s)}})} // the picture that was open when the graphics card gave up
 
  if(TEST){const gl=renderer.getContext(),px=new Uint8Array(4),frame=()=>{render();gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px)};
   window.__walk={ready:true,bus,api,W,S,THREE,scene,camera,renderer,P,goto:k=>go(k),setState:s=>api.setState(s),setPerson:n=>{api.setPerson(n);C.snap();C.update(0,W.body())},body:()=>({...W.body(),state,person,mode:C.autoFirst?1:person,cam:camera.position.toArray(),pitch:C.pitch}),

@@ -1,5 +1,5 @@
 // Loader of the packed model: zones, near / far, three states, doors, picking.
-// loadPack(base, onProgress(bytes, total), {bus, phone}) -> P once the far set of all zones is there ; the near sets follow by distance, at most 4 downloads at a time.
+// loadPack(base, onProgress(bytes, total), {bus, phone, gate}) -> P once the far set of all zones is there ; the near sets follow by distance, at most 4 downloads at a time ; gate.on = true: no new download starts (a 360 degree picture is loading), gate.few: one at a time, gate.go() goes on.
 //  P.group  P.json  P.movers  P.setShade(S)  P.update(camPos, dt) -> true when a new picture is needed  P.setState('final'|'gap'|'now')  P.pick(x, y) -> Promise<{part, dist, point}|null>
 //  P.part(id) -> {unit, name, st, mat}  P.door(id, 0..1)  P.mode('view'|'sun'|'pick'|'warm'|'mask')  P.select(part or -1)  P.marks() -> is there anything to outline  P.near(metres)  P.stats()  P.loaded -> Promise, all near sets are there
 // Missing parts (state 'gap'): solid ones are drawn in full orange, glass and large sheets only go into the mask picture, from which shade.js makes an outline and a light fill.
@@ -10,13 +10,13 @@ import * as THREE from 'three';import {MeshoptDecoder} from '../vendor/meshopt_d
 const STOREY={tower1:[-9,4.6],tower2:[4.6,9.2],tower3:[9.2,99]};
 const CH=900,FAR0=12.5,FARP=12,FARG=9.5,HYST=2,SHEET=/glass|_mesh$|canopy_(edge|top|soffit)|side_sheet|_roof$|tower_(plywood|ceiling)|room_(bands|skirting|floor|wall)/;
 
-export async function loadPack(base,onProgress=()=>{},{bus=null,phone=false}={}){
+export async function loadPack(base,onProgress=()=>{},{bus=null,phone=false,gate={on:false}}={}){
  const get=async(u,json)=>{for(let i=0;;i++){try{const r=await fetch(base+u);if(!r.ok)throw Error(u+' '+r.status);return json?await r.json():await unpack(await r.arrayBuffer())}catch(e){if(i)throw e;await new Promise(f=>setTimeout(f,400))}}};
  const[J,PT]=await Promise.all([get('data/pack.json',1),get('data/parts.json',1)]);await MeshoptDecoder.ready;
  const sheets=Uint8Array.from(PT.parts,p=>p[2]===1&&(SHEET.test(p[1])||/^glass/.test((J.mats[p[3]]||{}).id||''))?1:0);let sel=-1;const group=new THREE.Group();group.name='model';let shade=null,state='final',mode='view',nearR=phone?FARP:FAR0,cam=null,dirty=true,cpu=0,redraw=false;const maxNear=phone?4:99,triNear=phone?270000:1e9,failed=[];
  // ---------- downloads: four at a time, the most urgent first
- let busy=0;const queue=[];const load=(u,pri)=>new Promise((ok,no)=>{queue.push({u,pri,ok,no});pump()});
- function pump(){while(busy<4&&queue.length){let k=0;for(let i=1;i<queue.length;i++)if(queue[i].pri()<queue[k].pri())k=i;const q=queue.splice(k,1)[0];busy++;get(q.u).then(q.ok,q.no).finally(()=>{busy--;pump()})}}
+ let busy=0;const queue=[];gate.go=()=>pump();const load=(u,pri)=>new Promise((ok,no)=>{queue.push({u,pri,ok,no});pump()});
+ function pump(){while(!gate.on&&busy<(gate.few?1:4)&&queue.length){let k=0;for(let i=1;i<queue.length;i++)if(queue[i].pri()<queue[k].pri())k=i;const q=queue.splice(k,1)[0];busy++;get(q.u).then(q.ok,q.no).finally(()=>{busy--;pump()})}}
  // ---------- one level of one zone
  const box3=(a,b)=>new THREE.Box3(new THREE.Vector3(...a),new THREE.Vector3(...b));
  function decode(z,L,buf){const v=new Uint8Array(L.nv*16),ix=new Uint32Array(L.ni);MeshoptDecoder.decodeVertexBuffer(v,L.nv,16,new Uint8Array(buf,L.vb[0],L.vb[1]));MeshoptDecoder.decodeIndexBuffer(new Uint8Array(ix.buffer),L.ni,4,new Uint8Array(buf,L.ib[0],L.ib[1]));
